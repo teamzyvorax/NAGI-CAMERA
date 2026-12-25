@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
                 val low = r.lower.coerceAtLeast(1L).toDouble()
                 val high = r.upper.toDouble().coerceAtLeast(low)
                 selectedExposureNs = exp(ln(low) + (ln(high) - ln(low)) * p / 100.0).toLong()
-                shutterText.text = "SHUTTER: 1/\${(1_000_000_000L / selectedExposureNs.coerceAtLeast(1L))}s"
+                shutterText.text = "SHUTTER: 1/${(1_000_000_000L / selectedExposureNs.coerceAtLeast(1L))}s"
                 applyManualSettings()
             })
         }
@@ -240,7 +240,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 statusText.text = "CAMERA ERROR"
                 capabilityText.text = e.localizedMessage ?: "Camera could not be opened."
-                toast("Camera error: \${e.localizedMessage}")
+                toast("Camera error: ${e.localizedMessage}")
             } finally { isBinding = false }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -262,7 +262,7 @@ class MainActivity : ComponentActivity() {
         lensButton.text = if (lensFacing == CameraSelector.LENS_FACING_BACK)
             "REAR CAMERA • TAP TO SWITCH" else "FRONT CAMERA • TAP TO SWITCH"
         val zoom = camera.cameraInfo.zoomState.value
-        if (zoom != null) zoomText.text = "ZOOM \${"%.1f".format(zoom.minZoomRatio)}x – \${"%.1f".format(zoom.maxZoomRatio)}x"
+        if (zoom != null) zoomText.text = "ZOOM ${"%.1f".format(zoom.minZoomRatio)}x – ${"%.1f".format(zoom.maxZoomRatio)}x"
     }
 
     private fun updateCapabilities(camera: Camera) {
@@ -288,7 +288,7 @@ class MainActivity : ComponentActivity() {
             isoText.text = if (manualExposureSupported) "ISO: $selectedIso • MANUAL READY" else "ISO: NOT SUPPORTED"
             shutterText.text = if (manualExposureSupported) "SHUTTER: MANUAL READY" else "SHUTTER: NOT SUPPORTED"
             focusText.text = if (focusSupported) "FOCUS: MANUAL READY" else "FOCUS: AUTO ONLY"
-            capabilityText.text = "MANUAL SENSOR: \${if (manualExposureSupported) "YES" else "NO"} • RAW: \${if (raw) "YES" else "NO"}\\nMANUAL FOCUS: \${if (focusSupported) "YES" else "NO"} • CAMERA2: \${level ?: "UNKNOWN"}"
+            capabilityText.text = "MANUAL SENSOR: ${if (manualExposureSupported) "YES" else "NO"} • RAW: ${if (raw) "YES" else "NO"}\\nMANUAL FOCUS: ${if (focusSupported) "YES" else "NO"} • CAMERA2: ${level ?: "UNKNOWN"}"
             applyManualSettings()
         } catch (_: Exception) {
             manualExposureSupported = false
@@ -312,7 +312,7 @@ class MainActivity : ComponentActivity() {
                 options.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, selectedFocusDiopters)
             }
             Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options.build())
-        } catch (e: Exception) { toast("Could not apply manual controls: \${e.localizedMessage}") }
+        } catch (e: Exception) { toast("Could not apply manual controls: ${e.localizedMessage}") }
     }
 
     private fun switchCamera() {
@@ -325,7 +325,7 @@ class MainActivity : ComponentActivity() {
             if (!provider.hasCamera(selector)) { toast("This lens is unavailable."); return }
             lensFacing = next
             bindSelectedCamera(provider)
-        } catch (e: Exception) { toast("Camera switch failed: \${e.localizedMessage}") }
+        } catch (e: Exception) { toast("Camera switch failed: ${e.localizedMessage}") }
     }
 
     private fun importCubeLut(uri: Uri) {
@@ -334,13 +334,13 @@ class MainActivity : ComponentActivity() {
                 ?: error("Unable to read selected file.")
             val size = validateCube(data)
             val folder = File(filesDir, "luts").apply { mkdirs() }
-            val output = File(folder, "imported_\${System.currentTimeMillis()}.cube")
+            val output = File(folder, "imported_${System.currentTimeMillis()}.cube")
             output.writeText(data)
-            lutText.text = "LUT IMPORTED • \${size}³ • \${output.name}"
+            lutText.text = "LUT IMPORTED • ${size}³ • ${output.name}"
             toast("LUT imported and validated. Live LUT preview is not implemented yet.")
         } catch (e: Exception) {
             lutText.text = "LUT IMPORT FAILED"
-            toast("Invalid .cube file: \${e.localizedMessage}")
+            toast("Invalid .cube file: ${e.localizedMessage}")
         }
     }
 
@@ -367,7 +367,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         val n = size ?: error("LUT_3D_SIZE header not found.")
-        require(rows == n * n * n) { "Expected \${n * n * n} RGB rows, found $rows." }
+        require(rows == n * n * n) { "Expected ${n * n * n} RGB rows, found $rows." }
         return n
     }
 
@@ -381,7 +381,7 @@ class MainActivity : ComponentActivity() {
     private fun startRecordingInternal(withAudio: Boolean) {
         val capture = videoCapture ?: run { toast("Camera is not ready."); return }
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "NAGI_\${System.currentTimeMillis()}")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "NAGI_${System.currentTimeMillis()}")
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
             put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/NAGI CAMERA")
         }
@@ -407,7 +407,7 @@ class MainActivity : ComponentActivity() {
                     recordButton.isEnabled = true
                     recordButton.text = "● START RECORDING"
                     statusText.text = if (event.hasError()) "RECORDING ERROR" else "SAVED • MOVIES/NAGI CAMERA"
-                    if (event.hasError()) toast("Recording failed: \${event.error}")
+                    if (event.hasError()) toast("Recording failed: ${event.error}")
                     else toast("Video saved to Movies/NAGI CAMERA")
                 }
             }
