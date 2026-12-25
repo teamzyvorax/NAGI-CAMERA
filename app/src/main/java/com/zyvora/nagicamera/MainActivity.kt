@@ -12,6 +12,8 @@ import android.provider.MediaStore
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.app.AlertDialog
+import android.graphics.drawable.GradientDrawable
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -111,6 +113,13 @@ class MainActivity : ComponentActivity() {
         root.addView(previewView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         statusText = makeText("CAMERA WAITING", 12f, 0xFFB8C0D4.toInt())
         root.addView(statusText)
+        val settingsButton = Button(this).apply {
+            text = "⚙  CAMERA SETTINGS"
+            isAllCaps = false
+            style3DButton(this)
+            setOnClickListener { showSettings() }
+        }
+        root.addView(settingsButton, buttonParams())
         capabilityText = makeText("DEVICE CAPABILITIES: CHECKING…", 11f, 0xFF8E9AAF.toInt())
         root.addView(capabilityText)
         lensButton = Button(this).apply {
@@ -118,6 +127,7 @@ class MainActivity : ComponentActivity() {
             isAllCaps = false
             setOnClickListener { switchCamera() }
         }
+        style3DButton(lensButton)
         root.addView(lensButton, buttonParams())
         zoomText = makeText("ZOOM", 12f, 0xFFFFFFFF.toInt())
         root.addView(zoomText)
@@ -144,6 +154,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        style3DButton(exposureButton)
         root.addView(exposureButton, buttonParams())
         isoText = makeText("ISO: AUTO", 12f, 0xFFFFFFFF.toInt())
         root.addView(isoText)
@@ -188,6 +199,7 @@ class MainActivity : ComponentActivity() {
             isAllCaps = false
             setOnClickListener { lutPicker.launch(arrayOf("*/*")) }
         }
+        style3DButton(lutButton)
         root.addView(lutButton, buttonParams())
         lutText = makeText("LUT: NONE", 11f, 0xFF8E9AAF.toInt())
         root.addView(lutText)
@@ -196,6 +208,7 @@ class MainActivity : ComponentActivity() {
             isAllCaps = false
             setOnClickListener { if (activeRecording == null) startRecording() else stopRecording() }
         }
+        style3DButton(recordButton)
         root.addView(recordButton, buttonParams())
         setContentView(root)
     }
@@ -214,6 +227,49 @@ class MainActivity : ComponentActivity() {
         setTextColor(color)
         gravity = Gravity.CENTER
         setPadding(8, 6, 8, 6)
+    }
+
+    private fun style3DButton(button: Button) {
+        val shape = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF343B50.toInt(), 0xFF151A27.toInt())).apply {
+            cornerRadius = 18f
+            setStroke(1, 0xFF68799D.toInt())
+        }
+        button.background = shape
+        button.setTextColor(0xFFF4F7FF.toInt())
+        button.elevation = 8f
+        button.stateListAnimator = null
+        button.setPadding(14, 12, 14, 12)
+    }
+
+    private fun showSettings() {
+        val categories = arrayOf("Image Profile & LOG", "Video Resolution & FPS", "Recording & Audio", "Focus & Exposure", "Display & Overlays", "Storage & File Format")
+        AlertDialog.Builder(this).setTitle("NAGI CAMERA SETTINGS")
+            .setItems(categories) { _, which -> openSettingsCategory(which) }
+            .setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun openSettingsCategory(category: Int) {
+        val prefs = getSharedPreferences("nagi_camera_settings", MODE_PRIVATE)
+        val title: String
+        val key: String
+        val options: Array<String>
+        when (category) {
+            0 -> { title = "Image Profile & LOG"; key = "profile"; options = arrayOf("Standard / Rec.709", "Flat (display look only)", "ARRI LogC (experimental)", "ARRI LogC3 (experimental)", "Custom .cube LUT") }
+            1 -> { title = "Video Resolution & FPS"; key = "video_mode"; options = arrayOf("HD 720p • Auto FPS", "FHD 1080p • Auto FPS", "FHD 1080p • 30 FPS", "FHD 1080p • 60 FPS (if supported)", "4K • if supported") }
+            2 -> { title = "Recording & Audio"; key = "audio"; options = arrayOf("Microphone audio", "Video only", "High bitrate (when supported)", "H.264 compatibility", "H.265 efficiency (when supported)") }
+            3 -> { title = "Focus & Exposure"; key = "focus_exposure"; options = arrayOf("Auto exposure", "Manual ISO / shutter", "Continuous autofocus", "Manual focus", "Tap to focus (planned)") }
+            4 -> { title = "Display & Overlays"; key = "overlays"; options = arrayOf("Grid: Off", "Grid: 3×3", "Grid: Golden ratio", "Histogram (planned)", "Zebra stripes (planned)", "Focus peaking (planned)", "Level guide (planned)") }
+            else -> { title = "Storage & File Format"; key = "storage"; options = arrayOf("MP4 video", "JPEG photo (planned)", "RAW / DNG photo (planned)", "Save to Movies/NAGI CAMERA") }
+        }
+        val current = prefs.getString(key, options[0]) ?: options[0]
+        AlertDialog.Builder(this).setTitle(title)
+            .setSingleChoiceItems(options, options.indexOf(current).coerceAtLeast(0)) { dialog, which ->
+                prefs.edit().putString(key, options[which]).apply()
+                if (category == 0 && (which == 2 || which == 3)) toast("LOG option saved as experimental. Genuine LogC/LogC3 recording is not implemented yet.")
+                else if (category == 0 && which == 4) toast("Import a .cube LUT from the camera screen. Live LUT preview is not implemented yet.")
+                else toast("Setting saved: " + options[which])
+                dialog.dismiss()
+            }.setPositiveButton("BACK") { _, _ -> showSettings() }.show()
     }
 
     private fun buttonParams() = LinearLayout.LayoutParams(
