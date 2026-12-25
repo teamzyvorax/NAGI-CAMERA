@@ -209,7 +209,7 @@ class MainActivity : ComponentActivity() {
         }
         page.addView(photoButton, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
-        ).apply { setMargins(dp(4), dp(2), dp(4), dp(12) })
+        ).apply { setMargins(dp(4), dp(2), dp(4), dp(12)) })
 
         page.addView(sectionTitle("🔍  LENS CONTROL"))
         zoomText = makeText("ZOOM  •  1.0x", 11f, 0xFFE3EAF7.toInt()).apply { gravity = Gravity.START }
