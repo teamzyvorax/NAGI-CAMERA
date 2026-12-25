@@ -1,31 +1,35 @@
 # NAGI CAMERA
 
-A free Android camera app project focused on a clean cinematic workflow.
+A Kotlin Android camera app focused on a cinematic mobile workflow.
 
-## Current status
+## Current implementation
+- CameraX live preview and front/rear camera switching
+- Video recording with optional microphone audio
+- JPEG still-photo capture
+- Zoom controls
+- Camera2 capability detection and hardware-gated manual exposure/focus controls
+- Creative color profiles and .cube 3D LUT import/rendering
 
-This repository is being initialized. The first milestone is a working CameraX preview and video recording app. Manual camera controls, LOG recording capability detection, and LUT tools are planned as later milestones.
+Hardware support varies by Android device and vendor camera HAL. CI build success does not guarantee that every camera stream combination or manual control works on every phone.
 
-## Important about LOG / ARRI LogC3
+## Build from GitHub Actions
+1. Open the [Actions workflow](https://github.com/teamzyvorax/NAGI-CAMERA/actions/workflows/android-apk.yml).
+2. Select a successful run.
+3. Download the NAGI-CAMERA-debug artifact.
 
-The app will not claim to record genuine ARRI LogC3 unless the Android device's camera pipeline exposes a compatible recording path. A flat-looking filter is not the same as true LogC3 encoding. Actual formats, bit depth, frame rates, and manual controls depend on the phone's camera hardware and Android camera HAL.
+The workflow also runs on pushes to main. The artifact is a debug APK, not a signed Play Store release.
 
-## Build
+## Latest verified build
+- Build #21: successful
+- Commit: 0d680117f4fb61274806a3e6bf61a53e2b0111f3
+- [Build logs and APK artifact](https://github.com/teamzyvorax/NAGI-CAMERA/actions/runs/51758039418)
 
-1. Open this repository in Android Studio.
-2. Let Gradle sync.
-3. Run the `app` configuration on a physical Android device.
-4. Grant camera and microphone permissions when prompted.
+## Development instructions
+See [AGENTS.md](AGENTS.md) for the ZYVORA All-in-One Autonomous Development Skill and engineering/quality rules.
+See [docs/DEVELOPMENT_STATUS.md](docs/DEVELOPMENT_STATUS.md) for verified progress, known limitations and next steps.
 
-## Planned milestones
-
-- [x] Android project scaffold
-- [ ] Camera preview and video recording
-- [ ] Device capability inspection
-- [ ] Manual exposure, focus, and white balance where supported
-- [ ] LOG profile support only where the device pipeline supports it
-- [ ] LUT preview and color grading tools
+## LOG and RAW accuracy
+Creative software profiles are not genuine manufacturer-native LogC3/S-Log3/V-Log capture unless the camera pipeline actually provides that encoding. RAW capability detection alone does not mean RAW/DNG capture is implemented. Formats, bit depth, frame rates and manual controls depend on the device.
 
 ## License
-
 MIT
