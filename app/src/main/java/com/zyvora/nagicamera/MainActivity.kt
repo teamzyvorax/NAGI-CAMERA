@@ -268,7 +268,7 @@ class MainActivity : ComponentActivity() {
     private fun updateCapabilities(camera: Camera) {
         try {
             val info = Camera2CameraInfo.from(camera.cameraInfo)
-            val caps = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES).orEmpty().toSet()
+            val caps = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
             manualExposureSupported = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
             val raw = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)
             sensitivityRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
@@ -350,7 +350,7 @@ class MainActivity : ComponentActivity() {
         data.lineSequence().forEach { raw ->
             val line = raw.substringBefore('#').trim()
             if (line.isEmpty()) return@forEach
-            val parts = line.split(Regex("\\\\s+"))
+            val parts = line.split(Regex("\\s+"))
             when (parts[0].uppercase()) {
                 "TITLE", "DOMAIN_MIN", "DOMAIN_MAX" -> Unit
                 "LUT_3D_SIZE" -> {
