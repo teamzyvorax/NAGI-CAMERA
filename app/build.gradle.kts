@@ -41,4 +41,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
     implementation("androidx.camera:camera-video:$cameraxVersion")
+    implementation("androidx.camera.media3:media3-effect:1.0.0-alpha04")
+    implementation("androidx.media3:media3-effect:1.5.1")
 }
