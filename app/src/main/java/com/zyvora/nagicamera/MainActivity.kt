@@ -393,7 +393,7 @@ class MainActivity : ComponentActivity() {
         val key: String
         val options: Array<String>
         when (category) {
-            0 -> { title = "Image Profile & LOG"; key = "profile"; options = arrayOf("Standard / Rec.709", "Flat (display look only)", "ARRI LogC (experimental)", "ARRI LogC3 (experimental)", "Sony S-Log3 (experimental)", "Panasonic V-Log (experimental)", "Canon Log (experimental)", "Custom .cube LUT") }
+            0 -> { title = "Image Profile & LOG"; key = "profile"; options = arrayOf("Standard / Rec.709", "Flat (display look only)", "ARRI LogC (SDR approximation)", "ARRI LogC3 EI800 (SDR approximation)", "Sony S-Log3 (experimental)", "Panasonic V-Log (experimental)", "Canon Log (experimental)", "Custom .cube LUT") }
             1 -> { title = "Video Resolution & FPS"; key = "video_mode"; options = arrayOf("HD 720p • Auto FPS", "FHD 1080p • Auto FPS", "FHD 1080p • 30 FPS", "FHD 1080p • 60 FPS (if supported)", "4K • if supported") }
             2 -> { title = "Recording & Audio"; key = "audio"; options = arrayOf("Microphone audio", "Video only", "High bitrate (when supported)", "H.264 compatibility", "H.265 efficiency (when supported)") }
             3 -> { title = "Focus & Exposure"; key = "focus_exposure"; options = arrayOf("Auto exposure", "Manual ISO / shutter", "Continuous autofocus", "Manual focus", "Tap to focus (planned)") }
@@ -591,23 +591,54 @@ class MainActivity : ComponentActivity() {
         return n
     }
 
+    private fun srgbToLinear(value: Float): Float {
+        val v = value.coerceIn(0f, 1f)
+        return if (v <= 0.04045f) v / 12.92f else Math.pow(((v + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+    }
+
+    // ARRI LogC3 EI 800 encoding constants. Input is derived from the app's
+    // SDR YUV image, not sensor-linear RAW; this is therefore a preview/record
+    // transform approximation, not native camera LogC3 acquisition.
+    private fun encodeLogC3Ei800(linear: Float): Float {
+        val x = linear.coerceAtLeast(0f)
+        val cut = 0.010591f
+        return if (x > cut) {
+            (0.247190f * (ln(5.555556f * x + 0.052272f) / ln(10f)) + 0.385537f)
+        } else {
+            5.367655f * x + 0.092809f
+        }
+    }
+
     @OptIn(UnstableApi::class)
     private fun applyColorProfile(profile: String) {
-        val n = 17
+        val n = 33
         val cube = Array(n) { Array(n) { IntArray(n) } }
         for (r in 0 until n) for (g in 0 until n) for (b in 0 until n) {
             val rr = r.toFloat() / (n - 1)
             val gg = g.toFloat() / (n - 1)
             val bb = b.toFloat() / (n - 1)
-            fun curve(v: Float): Float = when {
-                profile.contains("LogC", true) -> (kotlin.math.ln(1f + 9f * v) / kotlin.math.ln(10f)).coerceIn(0f, 1f)
-                profile.contains("S-Log3", true) -> (kotlin.math.ln(1f + 8f * v) / kotlin.math.ln(9f)).coerceIn(0f, 1f)
-                profile.contains("V-Log", true) -> (kotlin.math.ln(1f + 7f * v) / kotlin.math.ln(8f)).coerceIn(0f, 1f)
-                profile.contains("Canon Log", true) -> (kotlin.math.ln(1f + 6f * v) / kotlin.math.ln(7f)).coerceIn(0f, 1f)
-                profile.contains("Flat", true) -> (0.18f + 0.64f * v).coerceIn(0f, 1f)
-                else -> v
+            fun curve(v: Float): Float {
+                val linear = srgbToLinear(v)
+                return when {
+                    profile.contains("LogC3", true) ->
+                        encodeLogC3Ei800(linear).coerceIn(0f, 1f)
+                    profile.contains("LogC", true) ->
+                        (ln(1f + 9f * linear) / ln(10f)).coerceIn(0f, 1f)
+                    profile.contains("S-Log3", true) ->
+                        (ln(1f + 8f * linear) / ln(9f)).coerceIn(0f, 1f)
+                    profile.contains("V-Log", true) ->
+                        (ln(1f + 7f * linear) / ln(8f)).coerceIn(0f, 1f)
+                    profile.contains("Canon Log", true) ->
+                        (ln(1f + 6f * linear) / ln(7f)).coerceIn(0f, 1f)
+                    profile.contains("Flat", true) -> (0.18f + 0.64f * v).coerceIn(0f, 1f)
+                    else -> v
+                }
             }
-            cube[r][g][b] = Color.rgb((curve(rr) * 255).roundToInt(), (curve(gg) * 255).roundToInt(), (curve(bb) * 255).roundToInt())
+            cube[r][g][b] = Color.rgb(
+                (curve(rr) * 255).roundToInt(),
+                (curve(gg) * 255).roundToInt(),
+                (curve(bb) * 255).roundToInt()
+            )
         }
         applyLutCube(cube)
         statusText.text = "LIVE • $profile • GPU COLOR PIPELINE"
