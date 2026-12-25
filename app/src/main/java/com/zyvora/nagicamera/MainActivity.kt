@@ -47,13 +47,17 @@ class MainActivity : ComponentActivity() {
     private var isBinding = false
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            if (hasPermission(Manifest.permission.CAMERA)) {
-                previewView.post { startCamera() }
-            } else {
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) previewView.post { startCamera() }
+            else {
                 statusText.text = "CAMERA PERMISSION DENIED"
                 toast("Camera permission is required to use NAGI CAMERA.")
             }
+        }
+
+    private val audioPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            startRecordingInternal(withAudio = granted)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,7 +70,7 @@ class MainActivity : ComponentActivity() {
         if (hasPermission(Manifest.permission.CAMERA)) {
             previewView.post { startCamera() }
         } else {
-            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+            permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -274,14 +278,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startRecording() {
-        val capture = videoCapture ?: run {
+        if (videoCapture == null) {
             toast("Camera is not ready yet.")
             return
         }
         if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
-            toast("Microphone permission is not granted. Video will record without audio.")
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
         }
+        startRecordingInternal(withAudio = true)
+    }
 
+    private fun startRecordingInternal(withAudio: Boolean) {
+        val capture = videoCapture ?: run {
+            toast("Camera is not ready yet.")
+            return
+        }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "NAGI_${System.currentTimeMillis()}")
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
@@ -292,7 +304,11 @@ class MainActivity : ComponentActivity() {
         ).setContentValues(values).build()
 
         var pending = capture.output.prepareRecording(this, output)
-        if (hasPermission(Manifest.permission.RECORD_AUDIO)) pending = pending.withAudioEnabled()
+        if (withAudio && hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            pending = pending.withAudioEnabled()
+        } else {
+            toast("Microphone permission denied. Recording video without audio.")
+        }
 
         recordButton.isEnabled = false
         activeRecording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
