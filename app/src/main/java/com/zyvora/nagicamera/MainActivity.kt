@@ -35,8 +35,7 @@ class MainActivity : ComponentActivity() {
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            val cameraGranted = hasPermission(Manifest.permission.CAMERA)
-            if (cameraGranted) startCamera()
+            if (hasPermission(Manifest.permission.CAMERA)) startCamera()
             else toast("Camera permission is required.")
         }
 
@@ -114,13 +113,14 @@ class MainActivity : ComponentActivity() {
                         )
                     )
                     .build()
-                videoCapture = VideoCapture.withOutput(recorder)
+                val captureUseCase = VideoCapture.withOutput(recorder)
+                videoCapture = captureUseCase
                 provider.unbindAll()
                 provider.bindToLifecycle(
                     this,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
-                    videoCapture
+                    captureUseCase
                 )
                 statusText.text = "READY  •  FHD PRESET  •  STANDARD COLOR"
             } catch (error: Exception) {
@@ -170,13 +170,8 @@ class MainActivity : ComponentActivity() {
 
     private fun stopRecording() {
         activeRecording?.stop()
-        activeRecording = null
         recordButton.text = "SAVING…"
         recordButton.isEnabled = false
-        recordButton.postDelayed({
-            recordButton.isEnabled = true
-            if (activeRecording == null) recordButton.text = "●  START RECORDING"
-        }, 700)
     }
 
     private fun hasPermission(permission: String): Boolean =
