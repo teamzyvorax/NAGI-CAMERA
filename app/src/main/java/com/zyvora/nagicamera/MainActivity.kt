@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            if (hasPermission(Manifest.permission.CAMERA)) startCamera()
+            if (hasPermission(Manifest.permission.CAMERA)) previewView.post { startCamera() }
             else toast("Camera permission is required.")
         }
 
@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         buildCameraUi()
 
         val required = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-        if (required.all(::hasPermission)) startCamera()
+        if (required.all(::hasPermission)) previewView.post { startCamera() }
         else permissionLauncher.launch(required)
     }
 
@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
 
         previewView = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
         }
         root.addView(previewView, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
