@@ -569,8 +569,6 @@ class MainActivity : ComponentActivity() {
     }
 
     @OptIn(UnstableApi::class)
-
-    @OptIn(UnstableApi::class)
     private fun applyColorProfile(profile: String) {
         val n = 17
         val cube = Array(n) { Array(n) { IntArray(n) } }
