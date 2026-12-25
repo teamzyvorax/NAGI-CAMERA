@@ -16,6 +16,7 @@ import android.app.AlertDialog
 import android.graphics.drawable.GradientDrawable
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var statusText: TextView
     private lateinit var capabilityText: TextView
     private lateinit var lensButton: Button
+    private lateinit var frontLensButton: Button
     private lateinit var zoomBar: SeekBar
     private lateinit var zoomText: TextView
     private lateinit var exposureButton: Button
@@ -99,62 +101,104 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildCameraUi() {
-        val root = LinearLayout(this).apply {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF08090D.toInt())
-            setPadding(12, 8, 12, 8)
+            setBackgroundColor(0xFF080B12.toInt())
+            setPadding(dp(14), dp(10), dp(14), dp(18))
         }
-        root.addView(makeText("NAGI CAMERA  •  CINEMA", 18f, 0xFFFFFFFF.toInt()))
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(0xFF080B12.toInt())
+            addView(page)
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(6), dp(4), dp(12))
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(makeText("NAGI CAMERA", 20f, 0xFFF4F6FC.toInt()).apply {
+            gravity = Gravity.START
+            setPadding(0, 0, 0, 0)
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+        })
+        brand.addView(makeText("CINEMATIC MOBILE CAMERA", 9f, 0xFF7F8DA8.toInt()).apply {
+            gravity = Gravity.START
+            setPadding(0, dp(2), 0, 0)
+            letterSpacing = 0.14f
+        })
+        header.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(makeText("●  LIVE", 10f, 0xFF65E6B2.toInt()).apply {
+            background = roundedPanel(0xFF102B27.toInt(), 0xFF246B58.toInt(), 18f)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+        })
+        page.addView(header)
+
         previewView = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
             keepScreenOn = true
+            background = roundedPanel(0xFF151B28.toInt(), 0xFF35435D.toInt(), 22f)
+            clipToOutline = true
         }
-        root.addView(previewView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        statusText = makeText("CAMERA WAITING", 12f, 0xFFB8C0D4.toInt())
-        root.addView(statusText)
-        val settingsButton = Button(this).apply {
-            text = "⚙  CAMERA SETTINGS"
-            isAllCaps = false
-            style3DButton(this)
-            setOnClickListener { showSettings() }
+        page.addView(previewView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(290)
+        ).apply { bottomMargin = dp(10) })
+
+        statusText = makeText("CAMERA WAITING", 11f, 0xFFB9C5D9.toInt()).apply {
+            gravity = Gravity.START
+            background = roundedPanel(0xFF121927.toInt(), 0xFF27354B.toInt(), 12f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        root.addView(settingsButton, buttonParams())
-        capabilityText = makeText("DEVICE CAPABILITIES: CHECKING…", 11f, 0xFF8E9AAF.toInt())
-        root.addView(capabilityText)
+        page.addView(statusText, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        page.addView(sectionTitle("CAMERA"))
         val cameraSwitchBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(2, 2, 2, 2)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = roundedPanel(0xFF111827.toInt(), 0xFF27354B.toInt(), 16f)
         }
         lensButton = Button(this).apply {
-            text = "◉ REAR CAMERA"
+            text = "◉  REAR"
             isAllCaps = false
             setOnClickListener { selectLens(CameraSelector.LENS_FACING_BACK) }
         }
-        style3DButton(lensButton)
-        val frontButton = Button(this).apply {
-            text = "◎ FRONT CAMERA"
+        frontLensButton = Button(this).apply {
+            text = "◎  FRONT"
             isAllCaps = false
             setOnClickListener { selectLens(CameraSelector.LENS_FACING_FRONT) }
         }
-        style3DButton(frontButton)
-        cameraSwitchBar.addView(lensButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        cameraSwitchBar.addView(frontButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(cameraSwitchBar, buttonParams())
-        zoomText = makeText("ZOOM", 12f, 0xFFFFFFFF.toInt())
-        root.addView(zoomText)
+        style3DButton(lensButton)
+        style3DButton(frontLensButton)
+        cameraSwitchBar.addView(lensButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+            setMargins(dp(3), dp(2), dp(3), dp(2))
+        })
+        cameraSwitchBar.addView(frontLensButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+            setMargins(dp(3), dp(2), dp(3), dp(2))
+        })
+        page.addView(cameraSwitchBar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        page.addView(sectionTitle("LENS CONTROL"))
+        zoomText = makeText("ZOOM  •  1.0x", 11f, 0xFFE3EAF7.toInt()).apply { gravity = Gravity.START }
+        page.addView(zoomText)
         zoomBar = SeekBar(this).apply {
             max = 100
             setOnSeekBarChangeListener(listener { p ->
                 val z = activeCamera?.cameraInfo?.zoomState?.value ?: return@listener
                 val ratio = z.minZoomRatio + (z.maxZoomRatio - z.minZoomRatio) * p / 100f
                 activeCamera?.cameraControl?.setZoomRatio(ratio)
-                zoomText.text = "ZOOM %.1fx".format(ratio)
+                zoomText.text = "ZOOM  •  %.1fx".format(ratio)
             })
         }
-        root.addView(zoomBar)
+        page.addView(zoomBar)
 
+        page.addView(sectionTitle("MANUAL EXPOSURE"))
         exposureButton = Button(this).apply {
             text = "EXPOSURE: AUTO"
             isAllCaps = false
@@ -168,9 +212,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         style3DButton(exposureButton)
-        root.addView(exposureButton, buttonParams())
-        isoText = makeText("ISO: AUTO", 12f, 0xFFFFFFFF.toInt())
-        root.addView(isoText)
+        page.addView(exposureButton, buttonParams())
+        isoText = makeText("ISO: AUTO", 11f, 0xFFE3EAF7.toInt()).apply { gravity = Gravity.START }
+        page.addView(isoText)
         isoBar = SeekBar(this).apply {
             max = 100
             setOnSeekBarChangeListener(listener { p ->
@@ -180,9 +224,9 @@ class MainActivity : ComponentActivity() {
                 applyManualSettings()
             })
         }
-        root.addView(isoBar)
-        shutterText = makeText("SHUTTER: AUTO", 12f, 0xFFFFFFFF.toInt())
-        root.addView(shutterText)
+        page.addView(isoBar)
+        shutterText = makeText("SHUTTER: AUTO", 11f, 0xFFE3EAF7.toInt()).apply { gravity = Gravity.START }
+        page.addView(shutterText)
         shutterBar = SeekBar(this).apply {
             max = 100
             setOnSeekBarChangeListener(listener { p ->
@@ -194,9 +238,9 @@ class MainActivity : ComponentActivity() {
                 applyManualSettings()
             })
         }
-        root.addView(shutterBar)
-        focusText = makeText("FOCUS: AUTO", 12f, 0xFFFFFFFF.toInt())
-        root.addView(focusText)
+        page.addView(shutterBar)
+        focusText = makeText("FOCUS: AUTO", 11f, 0xFFE3EAF7.toInt()).apply { gravity = Gravity.START }
+        page.addView(focusText)
         focusBar = SeekBar(this).apply {
             max = 100
             setOnSeekBarChangeListener(listener { p ->
@@ -205,25 +249,60 @@ class MainActivity : ComponentActivity() {
                 applyManualSettings()
             })
         }
-        root.addView(focusBar)
+        page.addView(focusBar)
 
+        page.addView(sectionTitle("COLOR & PROFILES"))
+        val settingsButton = Button(this).apply {
+            text = "⚙  OPEN 30 PRO SETTINGS"
+            isAllCaps = false
+            style3DButton(this)
+            setOnClickListener { showSettings() }
+        }
+        page.addView(settingsButton, buttonParams())
+        capabilityText = makeText("DEVICE CAPABILITIES: CHECKING…", 10f, 0xFF91A0BA.toInt()).apply {
+            background = roundedPanel(0xFF111827.toInt(), 0xFF27354B.toInt(), 12f)
+        }
+        page.addView(capabilityText, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(dp(4), dp(6), dp(4), dp(8)) })
         val lutButton = Button(this).apply {
             text = "IMPORT .CUBE LUT"
             isAllCaps = false
             setOnClickListener { lutPicker.launch(arrayOf("*/*")) }
         }
         style3DButton(lutButton)
-        root.addView(lutButton, buttonParams())
-        lutText = makeText("LUT: NONE", 11f, 0xFF8E9AAF.toInt())
-        root.addView(lutText)
+        page.addView(lutButton, buttonParams())
+        lutText = makeText("LUT: NONE", 10f, 0xFF91A0BA.toInt())
+        page.addView(lutText)
+
+        page.addView(sectionTitle("RECORDING"))
         recordButton = Button(this).apply {
-            text = "● START RECORDING"
+            text = "●  START RECORDING"
             isAllCaps = false
+            style3DButton(this)
+            background = roundedPanel(0xFF8E2638.toInt(), 0xFFE45A70.toInt(), 18f)
             setOnClickListener { if (activeRecording == null) startRecording() else stopRecording() }
         }
-        style3DButton(recordButton)
-        root.addView(recordButton, buttonParams())
-        setContentView(root)
+        page.addView(recordButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
+        ).apply { setMargins(dp(4), dp(8), dp(4), dp(8)) })
+        page.addView(makeText("SAVED TO  •  MOVIES / NAGI CAMERA", 9f, 0xFF71809A.toInt()))
+        setContentView(scroll)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+    private fun roundedPanel(color: Int, stroke: Int, radius: Float) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius.toInt()).toFloat()
+        setStroke(dp(1), stroke)
+    }
+
+    private fun sectionTitle(value: String) = makeText(value, 10f, 0xFF7F91B1.toInt()).apply {
+        gravity = Gravity.START
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        letterSpacing = 0.12f
+        setPadding(dp(4), dp(10), dp(4), dp(5))
     }
 
     private fun listener(action: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
@@ -347,8 +426,8 @@ class MainActivity : ComponentActivity() {
         videoCapture = capture
         updateCapabilities(camera)
         statusText.text = "LIVE PREVIEW • FHD RECORDING PRESET"
-        lensButton.text = if (lensFacing == CameraSelector.LENS_FACING_BACK)
-            "◉ REAR CAMERA • ACTIVE" else "◉ REAR CAMERA"
+        lensButton.text = if (lensFacing == CameraSelector.LENS_FACING_BACK) "◉  REAR • ACTIVE" else "◉  REAR"
+        frontLensButton.text = if (lensFacing == CameraSelector.LENS_FACING_FRONT) "◎  FRONT • ACTIVE" else "◎  FRONT"
         val zoom = camera.cameraInfo.zoomState.value
         if (zoom != null) zoomText.text = "ZOOM ${"%.1f".format(zoom.minZoomRatio)}x – ${"%.1f".format(zoom.maxZoomRatio)}x"
     }
