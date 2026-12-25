@@ -122,13 +122,26 @@ class MainActivity : ComponentActivity() {
         root.addView(settingsButton, buttonParams())
         capabilityText = makeText("DEVICE CAPABILITIES: CHECKING…", 11f, 0xFF8E9AAF.toInt())
         root.addView(capabilityText)
+        val cameraSwitchBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(2, 2, 2, 2)
+        }
         lensButton = Button(this).apply {
-            text = "SWITCH CAMERA"
+            text = "◉ REAR CAMERA"
             isAllCaps = false
-            setOnClickListener { switchCamera() }
+            setOnClickListener { selectLens(CameraSelector.LENS_FACING_BACK) }
         }
         style3DButton(lensButton)
-        root.addView(lensButton, buttonParams())
+        val frontButton = Button(this).apply {
+            text = "◎ FRONT CAMERA"
+            isAllCaps = false
+            setOnClickListener { selectLens(CameraSelector.LENS_FACING_FRONT) }
+        }
+        style3DButton(frontButton)
+        cameraSwitchBar.addView(lensButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        cameraSwitchBar.addView(frontButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(cameraSwitchBar, buttonParams())
         zoomText = makeText("ZOOM", 12f, 0xFFFFFFFF.toInt())
         root.addView(zoomText)
         zoomBar = SeekBar(this).apply {
@@ -242,9 +255,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSettings() {
-        val categories = arrayOf("Image Profile & LOG", "Video Resolution & FPS", "Recording & Audio", "Focus & Exposure", "Display & Overlays", "Storage & File Format")
-        AlertDialog.Builder(this).setTitle("NAGI CAMERA SETTINGS")
-            .setItems(categories) { _, which -> openSettingsCategory(which) }
+        val options = arrayOf(
+            "01  Image Profile / LOG", "02  ARRI LogC", "03  ARRI LogC3", "04  Sony S-Log3",
+            "05  Panasonic V-Log", "06  Canon Log", "07  Flat Profile", "08  Rec.709",
+            "09  Custom .CUBE LUT", "10  LUT Intensity", "11  Resolution", "12  Frame Rate",
+            "13  Video Bitrate", "14  H.264 / H.265", "15  Microphone Audio", "16  Video Stabilization",
+            "17  Manual ISO", "18  Shutter Speed", "19  Manual Focus", "20  White Balance",
+            "21  Exposure Compensation", "22  Camera Lens Switch", "23  Digital Zoom",
+            "24  Grid Overlay", "25  Histogram", "26  Zebra Stripes", "27  Focus Peaking",
+            "28  Level Guide", "29  Save Location", "30  File Format"
+        )
+        AlertDialog.Builder(this).setTitle("NAGI • 30 PRO SETTINGS")
+            .setItems(options) { _, which ->
+                val category = when (which) {
+                    in 0..9 -> 0
+                    in 10..13 -> 1
+                    in 14..15 -> 2
+                    in 16..22 -> 3
+                    in 23..27 -> 4
+                    else -> 5
+                }
+                openSettingsCategory(category)
+            }
             .setNegativeButton("CLOSE", null).show()
     }
 
@@ -254,7 +286,7 @@ class MainActivity : ComponentActivity() {
         val key: String
         val options: Array<String>
         when (category) {
-            0 -> { title = "Image Profile & LOG"; key = "profile"; options = arrayOf("Standard / Rec.709", "Flat (display look only)", "ARRI LogC (experimental)", "ARRI LogC3 (experimental)", "Custom .cube LUT") }
+            0 -> { title = "Image Profile & LOG"; key = "profile"; options = arrayOf("Standard / Rec.709", "Flat (display look only)", "ARRI LogC (experimental)", "ARRI LogC3 (experimental)", "Sony S-Log3 (experimental)", "Panasonic V-Log (experimental)", "Canon Log (experimental)", "Custom .cube LUT") }
             1 -> { title = "Video Resolution & FPS"; key = "video_mode"; options = arrayOf("HD 720p • Auto FPS", "FHD 1080p • Auto FPS", "FHD 1080p • 30 FPS", "FHD 1080p • 60 FPS (if supported)", "4K • if supported") }
             2 -> { title = "Recording & Audio"; key = "audio"; options = arrayOf("Microphone audio", "Video only", "High bitrate (when supported)", "H.264 compatibility", "H.265 efficiency (when supported)") }
             3 -> { title = "Focus & Exposure"; key = "focus_exposure"; options = arrayOf("Auto exposure", "Manual ISO / shutter", "Continuous autofocus", "Manual focus", "Tap to focus (planned)") }
@@ -316,7 +348,7 @@ class MainActivity : ComponentActivity() {
         updateCapabilities(camera)
         statusText.text = "LIVE PREVIEW • FHD RECORDING PRESET"
         lensButton.text = if (lensFacing == CameraSelector.LENS_FACING_BACK)
-            "REAR CAMERA • TAP TO SWITCH" else "FRONT CAMERA • TAP TO SWITCH"
+            "◉ REAR CAMERA • ACTIVE" else "◉ REAR CAMERA"
         val zoom = camera.cameraInfo.zoomState.value
         if (zoom != null) zoomText.text = "ZOOM ${"%.1f".format(zoom.minZoomRatio)}x – ${"%.1f".format(zoom.maxZoomRatio)}x"
     }
@@ -371,14 +403,13 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) { toast("Could not apply manual controls: ${e.localizedMessage}") }
     }
 
-    private fun switchCamera() {
+    private fun selectLens(next: Int) {
         if (activeRecording != null) { toast("Stop recording before switching cameras."); return }
         val provider = cameraProvider ?: run { toast("Camera is still starting."); return }
-        val next = if (lensFacing == CameraSelector.LENS_FACING_BACK)
-            CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
         val selector = CameraSelector.Builder().requireLensFacing(next).build()
         try {
             if (!provider.hasCamera(selector)) { toast("This lens is unavailable."); return }
+            if (lensFacing == next) return
             lensFacing = next
             bindSelectedCamera(provider)
         } catch (e: Exception) { toast("Camera switch failed: ${e.localizedMessage}") }
