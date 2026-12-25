@@ -634,7 +634,7 @@ class MainActivity : ComponentActivity() {
                 val ri = (input[0] * (size - 1)).roundToInt().coerceIn(0, size - 1)
                 val gi = (input[1] * (size - 1)).roundToInt().coerceIn(0, size - 1)
                 val bi = (input[2] * (size - 1)).roundToInt().coerceIn(0, size - 1)
-                lut[(ri * size * size) + (gi * size) + bi]
+                lut[(bi * size * size) + (gi * size) + ri]
             } else null
             summary.text = if (lut == null) {
                 "NO .CUBE LOADED\nImport a 3D .cube file to inspect its sampled math."
@@ -764,7 +764,7 @@ class MainActivity : ComponentActivity() {
         require(values.size == size * size * size) { "LUT data row count changed." }
         val cube = Array(size) { Array(size) { IntArray(size) } }
         var index = 0
-        for (r in 0 until size) for (g in 0 until size) for (b in 0 until size) {
+        for (b in 0 until size) for (g in 0 until size) for (r in 0 until size) {
             val v = values[index++]
             fun channel(x: Float) = (x.coerceIn(0f, 1f) * 255f).roundToInt()
             cube[r][g][b] = Color.rgb(channel(v[0]), channel(v[1]), channel(v[2]))
