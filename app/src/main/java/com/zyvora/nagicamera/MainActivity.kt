@@ -8,6 +8,9 @@ import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.media.MediaScannerConnection
+import android.os.Environment
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.ViewGroup
@@ -25,6 +28,8 @@ import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.core.Camera
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraEffect
 import androidx.camera.core.UseCaseGroup
@@ -52,6 +57,7 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var recordButton: Button
+    private lateinit var photoButton: Button
     private lateinit var statusText: TextView
     private lateinit var capabilityText: TextView
     private lateinit var lensButton: Button
@@ -71,6 +77,7 @@ class MainActivity : ComponentActivity() {
     private var activeCamera: Camera? = null
     private var lensFacing = CameraSelector.LENS_FACING_BACK
     private var videoCapture: VideoCapture<Recorder>? = null
+    private var imageCapture: ImageCapture? = null
     private var media3Effect: Media3Effect? = null
     private var activeLut: SingleColorLut? = null
     private val retiredLuts = mutableListOf<SingleColorLut>()
@@ -192,7 +199,17 @@ class MainActivity : ComponentActivity() {
         })
         page.addView(cameraSwitchBar, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(12) })
+        ).apply { bottomMargin = dp(8) })
+
+        photoButton = Button(this).apply {
+            text = "📸  TAKE PHOTO • JPEG"
+            isAllCaps = false
+            style3DButton(this)
+            setOnClickListener { takePhoto() }
+        }
+        page.addView(photoButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+        ).apply { setMargins(dp(4), dp(2), dp(4), dp(12) })
 
         page.addView(sectionTitle("🔍  LENS CONTROL"))
         zoomText = makeText("ZOOM  •  1.0x", 11f, 0xFFE3EAF7.toInt()).apply { gravity = Gravity.START }
@@ -435,6 +452,9 @@ class MainActivity : ComponentActivity() {
                 androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
         ).build()
         val capture = VideoCapture.withOutput(recorder)
+        val stillCapture = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .build()
         provider.unbindAll()
         media3Effect?.close()
         media3Effect = Media3Effect(this, CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE,
@@ -444,6 +464,7 @@ class MainActivity : ComponentActivity() {
         val group = UseCaseGroup.Builder()
             .addUseCase(preview)
             .addUseCase(capture)
+            .addUseCase(stillCapture)
             .addEffect(media3Effect!!)
             .build()
         val camera = provider.bindToLifecycle(this, selector, group)
@@ -451,6 +472,8 @@ class MainActivity : ComponentActivity() {
             .getString("profile", "Standard / Rec.709") ?: "Standard / Rec.709")
         activeCamera = camera
         videoCapture = capture
+        imageCapture = stillCapture
+        photoButton.isEnabled = true
         updateCapabilities(camera)
         statusText.text = "LIVE PREVIEW • FHD RECORDING PRESET"
         lensButton.text = if (lensFacing == CameraSelector.LENS_FACING_BACK) "◉  REAR • ACTIVE" else "◉  REAR"
@@ -622,6 +645,49 @@ class MainActivity : ComponentActivity() {
             cube[r][g][b] = Color.rgb(channel(v[0]), channel(v[1]), channel(v[2]))
         }
         return cube
+    }
+
+    private fun takePhoto() {
+        val capture = imageCapture ?: run {
+            toast("Camera is not ready.")
+            return
+        }
+        photoButton.isEnabled = false
+        photoButton.text = "CAPTURING…"
+        val name = "NAGI_${System.currentTimeMillis()}.jpg"
+        val outputOptions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/NAGI CAMERA")
+            }
+            ImageCapture.OutputFileOptions.Builder(
+                contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            ).build()
+        } else {
+            val folder = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "NAGI CAMERA")
+                .apply { mkdirs() }
+            ImageCapture.OutputFileOptions.Builder(File(folder, name)).build()
+        }
+
+        capture.takePicture(outputOptions, ContextCompat.getMainExecutor(this),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    photoButton.isEnabled = true
+                    photoButton.text = "📸  TAKE PHOTO • JPEG"
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        toast("Photo saved to Pictures/NAGI CAMERA")
+                    } else {
+                        toast("Photo saved in app Pictures/NAGI CAMERA")
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    photoButton.isEnabled = true
+                    photoButton.text = "📸  TAKE PHOTO • JPEG"
+                    toast("Photo capture failed: ${exception.localizedMessage}")
+                }
+            })
     }
 
     private fun startRecording() {
