@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
+import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
@@ -15,7 +18,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
@@ -29,6 +34,10 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import java.io.File
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
@@ -38,6 +47,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var lensButton: Button
     private lateinit var zoomBar: SeekBar
     private lateinit var zoomText: TextView
+    private lateinit var exposureButton: Button
+    private lateinit var isoBar: SeekBar
+    private lateinit var isoText: TextView
+    private lateinit var shutterBar: SeekBar
+    private lateinit var shutterText: TextView
+    private lateinit var focusBar: SeekBar
+    private lateinit var focusText: TextView
+    private lateinit var lutText: TextView
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var activeCamera: Camera? = null
@@ -45,6 +62,15 @@ class MainActivity : ComponentActivity() {
     private var videoCapture: VideoCapture<Recorder>? = null
     private var activeRecording: Recording? = null
     private var isBinding = false
+    private var manualExposureSupported = false
+    private var focusSupported = false
+    private var sensitivityRange: android.util.Range<Int>? = null
+    private var exposureTimeRange: android.util.Range<Long>? = null
+    private var minFocusDistance = 0f
+    private var manualExposureEnabled = false
+    private var selectedIso = 400
+    private var selectedExposureNs = 10_000_000L
+    private var selectedFocusDiopters = 0f
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -54,24 +80,20 @@ class MainActivity : ComponentActivity() {
                 toast("Camera permission is required to use NAGI CAMERA.")
             }
         }
-
     private val audioPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             startRecordingInternal(withAudio = granted)
+        }
+    private val lutPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importCubeLut(uri)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildCameraUi()
-        requestCameraPermissionIfNeeded()
-    }
-
-    private fun requestCameraPermissionIfNeeded() {
-        if (hasPermission(Manifest.permission.CAMERA)) {
-            previewView.post { startCamera() }
-        } else {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
-        }
+        if (hasPermission(Manifest.permission.CAMERA)) previewView.post { startCamera() }
+        else permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     private fun buildCameraUi() {
@@ -80,67 +102,110 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(0xFF08090D.toInt())
             setPadding(12, 8, 12, 8)
         }
-
-        val header = TextView(this).apply {
-            text = "NAGI CAMERA  •  CINEMA"
-            textSize = 18f
-            setTextColor(0xFFFFFFFF.toInt())
-            gravity = Gravity.CENTER
-            setPadding(8, 14, 8, 14)
-        }
-        root.addView(header)
-
+        root.addView(makeText("NAGI CAMERA  •  CINEMA", 18f, 0xFFFFFFFF.toInt()))
         previewView = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
             keepScreenOn = true
         }
-        root.addView(previewView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-
+        root.addView(previewView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         statusText = makeText("CAMERA WAITING", 12f, 0xFFB8C0D4.toInt())
         root.addView(statusText)
-
         capabilityText = makeText("DEVICE CAPABILITIES: CHECKING…", 11f, 0xFF8E9AAF.toInt())
         root.addView(capabilityText)
-
         lensButton = Button(this).apply {
             text = "SWITCH CAMERA"
             isAllCaps = false
             setOnClickListener { switchCamera() }
         }
-        root.addView(lensButton, fullWidthButtonParams())
-
-        zoomText = makeText("ZOOM  1.0x", 12f, 0xFFFFFFFF.toInt())
+        root.addView(lensButton, buttonParams())
+        zoomText = makeText("ZOOM", 12f, 0xFFFFFFFF.toInt())
         root.addView(zoomText)
         zoomBar = SeekBar(this).apply {
             max = 100
-            progress = 0
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (!fromUser) return
-                    val state = activeCamera?.cameraInfo?.zoomState?.value ?: return
-                    val ratio = state.minZoomRatio +
-                        (state.maxZoomRatio - state.minZoomRatio) * (progress / 100f)
-                    activeCamera?.cameraControl?.setZoomRatio(ratio)
-                    zoomText.text = "ZOOM  %.1fx".format(ratio)
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            setOnSeekBarChangeListener(listener { p ->
+                val z = activeCamera?.cameraInfo?.zoomState?.value ?: return@listener
+                val ratio = z.minZoomRatio + (z.maxZoomRatio - z.minZoomRatio) * p / 100f
+                activeCamera?.cameraControl?.setZoomRatio(ratio)
+                zoomText.text = "ZOOM %.1fx".format(ratio)
             })
         }
         root.addView(zoomBar)
 
-        recordButton = Button(this).apply {
-            text = "●  START RECORDING"
+        exposureButton = Button(this).apply {
+            text = "EXPOSURE: AUTO"
             isAllCaps = false
             setOnClickListener {
-                if (activeRecording == null) startRecording() else stopRecording()
+                if (!manualExposureSupported) toast("Manual ISO/shutter not supported by this camera.")
+                else {
+                    manualExposureEnabled = !manualExposureEnabled
+                    text = if (manualExposureEnabled) "EXPOSURE: MANUAL" else "EXPOSURE: AUTO"
+                    applyManualSettings()
+                }
             }
         }
-        root.addView(recordButton, fullWidthButtonParams())
+        root.addView(exposureButton, buttonParams())
+        isoText = makeText("ISO: AUTO", 12f, 0xFFFFFFFF.toInt())
+        root.addView(isoText)
+        isoBar = SeekBar(this).apply {
+            max = 100
+            setOnSeekBarChangeListener(listener { p ->
+                val r = sensitivityRange ?: return@listener
+                selectedIso = r.lower + ((r.upper - r.lower) * p / 100f).roundToInt()
+                isoText.text = "ISO: $selectedIso"
+                applyManualSettings()
+            })
+        }
+        root.addView(isoBar)
+        shutterText = makeText("SHUTTER: AUTO", 12f, 0xFFFFFFFF.toInt())
+        root.addView(shutterText)
+        shutterBar = SeekBar(this).apply {
+            max = 100
+            setOnSeekBarChangeListener(listener { p ->
+                val r = exposureTimeRange ?: return@listener
+                val low = r.lower.coerceAtLeast(1L).toDouble()
+                val high = r.upper.toDouble().coerceAtLeast(low)
+                selectedExposureNs = exp(ln(low) + (ln(high) - ln(low)) * p / 100.0).toLong()
+                shutterText.text = "SHUTTER: 1/\${(1_000_000_000L / selectedExposureNs.coerceAtLeast(1L))}s"
+                applyManualSettings()
+            })
+        }
+        root.addView(shutterBar)
+        focusText = makeText("FOCUS: AUTO", 12f, 0xFFFFFFFF.toInt())
+        root.addView(focusText)
+        focusBar = SeekBar(this).apply {
+            max = 100
+            setOnSeekBarChangeListener(listener { p ->
+                selectedFocusDiopters = minFocusDistance * p / 100f
+                focusText.text = "FOCUS: %.2f D".format(selectedFocusDiopters)
+                applyManualSettings()
+            })
+        }
+        root.addView(focusBar)
+
+        val lutButton = Button(this).apply {
+            text = "IMPORT .CUBE LUT"
+            isAllCaps = false
+            setOnClickListener { lutPicker.launch(arrayOf("*/*")) }
+        }
+        root.addView(lutButton, buttonParams())
+        lutText = makeText("LUT: NONE", 11f, 0xFF8E9AAF.toInt())
+        root.addView(lutText)
+        recordButton = Button(this).apply {
+            text = "● START RECORDING"
+            isAllCaps = false
+            setOnClickListener { if (activeRecording == null) startRecording() else stopRecording() }
+        }
+        root.addView(recordButton, buttonParams())
         setContentView(root)
+    }
+
+    private fun listener(action: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+            if (fromUser) action(progress)
+        }
+        override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+        override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
     }
 
     private fun makeText(value: String, size: Float, color: Int) = TextView(this).apply {
@@ -148,187 +213,201 @@ class MainActivity : ComponentActivity() {
         textSize = size
         setTextColor(color)
         gravity = Gravity.CENTER
-        setPadding(8, 8, 8, 8)
+        setPadding(8, 6, 8, 6)
     }
 
-    private fun fullWidthButtonParams() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-    ).apply { setMargins(4, 5, 4, 5) }
+    private fun buttonParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { setMargins(4, 2, 4, 2) }
 
     private fun startCamera() {
         if (isBinding || !hasPermission(Manifest.permission.CAMERA)) return
         isBinding = true
         statusText.text = "CONNECTING CAMERA…"
-        val providerFuture = ProcessCameraProvider.getInstance(this)
-        providerFuture.addListener({
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
             try {
-                val provider = providerFuture.get()
+                val provider = future.get()
                 cameraProvider = provider
-                val selector = CameraSelector.Builder()
-                    .requireLensFacing(lensFacing)
-                    .build()
+                var selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
                 if (!provider.hasCamera(selector)) {
                     lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
                         CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-                    val alternate = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-                    if (!provider.hasCamera(alternate)) {
-                        throw IllegalStateException("No compatible camera is available.")
-                    }
+                    selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+                    if (!provider.hasCamera(selector)) error("No compatible camera available.")
                 }
                 bindSelectedCamera(provider)
-            } catch (error: Exception) {
-                activeCamera = null
-                videoCapture = null
+            } catch (e: Exception) {
                 statusText.text = "CAMERA ERROR"
-                capabilityText.text = error.localizedMessage ?: "Camera could not be opened."
-                toast("Camera error: ${error.localizedMessage}")
-            } finally {
-                isBinding = false
-            }
+                capabilityText.text = e.localizedMessage ?: "Camera could not be opened."
+                toast("Camera error: \${e.localizedMessage}")
+            } finally { isBinding = false }
         }, ContextCompat.getMainExecutor(this))
     }
 
     private fun bindSelectedCamera(provider: ProcessCameraProvider) {
         val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-        val preview = Preview.Builder().build().also {
-            it.setSurfaceProvider(previewView.surfaceProvider)
-        }
-        val recorder = Recorder.Builder()
-            .setQualitySelector(
-                QualitySelector.from(
-                    Quality.FHD,
-                    androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
-                )
-            )
-            .build()
-        val captureUseCase = VideoCapture.withOutput(recorder)
-
+        val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+        val recorder = Recorder.Builder().setQualitySelector(
+            QualitySelector.from(Quality.FHD,
+                androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))
+        ).build()
+        val capture = VideoCapture.withOutput(recorder)
         provider.unbindAll()
-        val boundCamera = provider.bindToLifecycle(
-            this, selector, preview, captureUseCase
-        )
-        activeCamera = boundCamera
-        videoCapture = captureUseCase
-        updateCapabilityReport(boundCamera)
-        statusText.text = "LIVE PREVIEW  •  FHD RECORDING PRESET"
+        val camera = provider.bindToLifecycle(this, selector, preview, capture)
+        activeCamera = camera
+        videoCapture = capture
+        updateCapabilities(camera)
+        statusText.text = "LIVE PREVIEW • FHD RECORDING PRESET"
         lensButton.text = if (lensFacing == CameraSelector.LENS_FACING_BACK)
-            "REAR CAMERA  •  TAP TO SWITCH" else "FRONT CAMERA  •  TAP TO SWITCH"
-        updateZoomRange()
+            "REAR CAMERA • TAP TO SWITCH" else "FRONT CAMERA • TAP TO SWITCH"
+        val zoom = camera.cameraInfo.zoomState.value
+        if (zoom != null) zoomText.text = "ZOOM \${"%.1f".format(zoom.minZoomRatio)}x – \${"%.1f".format(zoom.maxZoomRatio)}x"
     }
 
-    private fun updateCapabilityReport(camera: Camera) {
+    private fun updateCapabilities(camera: Camera) {
         try {
             val info = Camera2CameraInfo.from(camera.cameraInfo)
-            val capabilities = info.getCameraCharacteristic(
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
-            )?.toSet().orEmpty()
-            val manualSensor = capabilities.contains(
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR
-            )
-            val raw = capabilities.contains(
-                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW
-            )
-            val minFocus = info.getCameraCharacteristic(
-                CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE
-            )
-            val hardwareLevel = info.getCameraCharacteristic(
-                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL
-            )
-            val manualText = if (manualSensor) "MANUAL SENSOR: YES" else "MANUAL SENSOR: NO"
-            val rawText = if (raw) "RAW: YES" else "RAW: NO"
-            val focusText = if (minFocus != null && minFocus > 0f)
-                "MANUAL FOCUS: HARDWARE CAPABLE" else "MANUAL FOCUS: NOT REPORTED"
-            capabilityText.text =
-                "$manualText  •  $rawText\n$focusText  •  CAMERA2 LEVEL: ${hardwareLevel ?: "UNKNOWN"}"
+            val caps = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES).orEmpty().toSet()
+            manualExposureSupported = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
+            val raw = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)
+            sensitivityRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            exposureTimeRange = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            minFocusDistance = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+            focusSupported = minFocusDistance > 0f
+            val level = info.getCameraCharacteristic(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
+            exposureButton.isEnabled = manualExposureSupported
+            isoBar.isEnabled = manualExposureSupported && sensitivityRange != null
+            shutterBar.isEnabled = manualExposureSupported && exposureTimeRange != null
+            focusBar.isEnabled = focusSupported
+            sensitivityRange?.let { selectedIso = (it.lower + it.upper) / 2 }
+            exposureTimeRange?.let { selectedExposureNs = it.lower + (it.upper - it.lower) / 10 }
+            manualExposureEnabled = false
+            selectedFocusDiopters = 0f
+            exposureButton.text = "EXPOSURE: AUTO"
+            isoText.text = if (manualExposureSupported) "ISO: $selectedIso • MANUAL READY" else "ISO: NOT SUPPORTED"
+            shutterText.text = if (manualExposureSupported) "SHUTTER: MANUAL READY" else "SHUTTER: NOT SUPPORTED"
+            focusText.text = if (focusSupported) "FOCUS: MANUAL READY" else "FOCUS: AUTO ONLY"
+            capabilityText.text = "MANUAL SENSOR: \${if (manualExposureSupported) "YES" else "NO"} • RAW: \${if (raw) "YES" else "NO"}\\nMANUAL FOCUS: \${if (focusSupported) "YES" else "NO"} • CAMERA2: \${level ?: "UNKNOWN"}"
+            applyManualSettings()
         } catch (_: Exception) {
-            capabilityText.text = "CAMERA2 CAPABILITIES UNAVAILABLE ON THIS CAMERA"
+            manualExposureSupported = false
+            focusSupported = false
+            capabilityText.text = "CAMERA2 CAPABILITIES UNAVAILABLE"
         }
     }
 
-    private fun updateZoomRange() {
-        val state = activeCamera?.cameraInfo?.zoomState?.value ?: return
-        zoomBar.progress = 0
-        zoomText.text = "ZOOM  ${"%.1f".format(state.minZoomRatio)}x – ${"%.1f".format(state.maxZoomRatio)}x"
+    private fun applyManualSettings() {
+        val camera = activeCamera ?: return
+        try {
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE,
+                    if (manualExposureEnabled) CameraMetadata.CONTROL_AE_MODE_OFF else CameraMetadata.CONTROL_AE_MODE_ON)
+            if (manualExposureEnabled) {
+                options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, selectedIso)
+                options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, selectedExposureNs)
+            }
+            if (focusSupported) {
+                options.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+                options.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, selectedFocusDiopters)
+            }
+            Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options.build())
+        } catch (e: Exception) { toast("Could not apply manual controls: \${e.localizedMessage}") }
     }
 
     private fun switchCamera() {
-        if (activeRecording != null) {
-            toast("Stop recording before switching cameras.")
-            return
-        }
-        val provider = cameraProvider
-        if (provider == null) {
-            toast("Camera is still starting.")
-            return
-        }
-        val nextFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
+        if (activeRecording != null) { toast("Stop recording before switching cameras."); return }
+        val provider = cameraProvider ?: run { toast("Camera is still starting."); return }
+        val next = if (lensFacing == CameraSelector.LENS_FACING_BACK)
             CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-        val selector = CameraSelector.Builder().requireLensFacing(nextFacing).build()
+        val selector = CameraSelector.Builder().requireLensFacing(next).build()
         try {
-            if (!provider.hasCamera(selector)) {
-                toast("This lens is not available on this device.")
-                return
-            }
-            lensFacing = nextFacing
+            if (!provider.hasCamera(selector)) { toast("This lens is unavailable."); return }
+            lensFacing = next
             bindSelectedCamera(provider)
-        } catch (error: Exception) {
-            toast("Could not switch camera: ${error.localizedMessage}")
+        } catch (e: Exception) { toast("Camera switch failed: \${e.localizedMessage}") }
+    }
+
+    private fun importCubeLut(uri: Uri) {
+        try {
+            val data = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("Unable to read selected file.")
+            val size = validateCube(data)
+            val folder = File(filesDir, "luts").apply { mkdirs() }
+            val output = File(folder, "imported_\${System.currentTimeMillis()}.cube")
+            output.writeText(data)
+            lutText.text = "LUT IMPORTED • \${size}³ • \${output.name}"
+            toast("LUT imported and validated. Live LUT preview is not implemented yet.")
+        } catch (e: Exception) {
+            lutText.text = "LUT IMPORT FAILED"
+            toast("Invalid .cube file: \${e.localizedMessage}")
         }
+    }
+
+    private fun validateCube(data: String): Int {
+        var size: Int? = null
+        var rows = 0
+        data.lineSequence().forEach { raw ->
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty()) return@forEach
+            val parts = line.split(Regex("\\\\s+"))
+            when (parts[0].uppercase()) {
+                "TITLE", "DOMAIN_MIN", "DOMAIN_MAX" -> Unit
+                "LUT_3D_SIZE" -> {
+                    size = parts.getOrNull(1)?.toIntOrNull() ?: error("Missing LUT_3D_SIZE.")
+                    require(size!! in 2..64) { "Supported 3D LUT size is 2–64." }
+                }
+                "LUT_1D_SIZE" -> error("Only 3D .cube LUT files are supported.")
+                else -> {
+                    require(parts.size == 3) { "Unexpected data row." }
+                    val rgb = parts.map { it.toFloatOrNull() ?: error("Non-numeric RGB value.") }
+                    require(rgb.all { it.isFinite() }) { "Invalid RGB value." }
+                    rows++
+                }
+            }
+        }
+        val n = size ?: error("LUT_3D_SIZE header not found.")
+        require(rows == n * n * n) { "Expected \${n * n * n} RGB rows, found $rows." }
+        return n
     }
 
     private fun startRecording() {
-        if (videoCapture == null) {
-            toast("Camera is not ready yet.")
-            return
-        }
+        if (videoCapture == null) { toast("Camera is not ready."); return }
         if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            return
-        }
-        startRecordingInternal(withAudio = true)
+        } else startRecordingInternal(true)
     }
 
     private fun startRecordingInternal(withAudio: Boolean) {
-        val capture = videoCapture ?: run {
-            toast("Camera is not ready yet.")
-            return
-        }
+        val capture = videoCapture ?: run { toast("Camera is not ready."); return }
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "NAGI_${System.currentTimeMillis()}")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "NAGI_\${System.currentTimeMillis()}")
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
             put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/NAGI CAMERA")
         }
-        val output = MediaStoreOutputOptions.Builder(
-            contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        ).setContentValues(values).build()
-
+        val output = MediaStoreOutputOptions.Builder(contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .setContentValues(values).build()
         var pending = capture.output.prepareRecording(this, output)
-        if (withAudio && hasPermission(Manifest.permission.RECORD_AUDIO)) {
-            pending = pending.withAudioEnabled()
-        } else {
-            toast("Microphone permission denied. Recording video without audio.")
-        }
-
+        if (withAudio && hasPermission(Manifest.permission.RECORD_AUDIO)) pending = pending.withAudioEnabled()
+        else toast("Recording video without microphone audio.")
         recordButton.isEnabled = false
         activeRecording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
             when (event) {
                 is VideoRecordEvent.Start -> {
                     recordButton.isEnabled = true
-                    recordButton.text = "■  STOP RECORDING"
-                    statusText.text = "RECORDING  •  KEEP APP IN FOREGROUND"
+                    recordButton.text = "■ STOP RECORDING"
+                    statusText.text = "RECORDING • KEEP APP IN FOREGROUND"
                 }
                 is VideoRecordEvent.Status -> {
-                    val seconds = event.recordingStats.recordedDurationNanos / 1_000_000_000
-                    statusText.text = "REC  •  %02d:%02d".format(seconds / 60, seconds % 60)
+                    val sec = event.recordingStats.recordedDurationNanos / 1_000_000_000
+                    statusText.text = "REC • %02d:%02d".format(sec / 60, sec % 60)
                 }
                 is VideoRecordEvent.Finalize -> {
                     activeRecording = null
                     recordButton.isEnabled = true
-                    recordButton.text = "●  START RECORDING"
-                    statusText.text = if (event.hasError())
-                        "RECORDING ERROR" else "SAVED  •  MOVIES/NAGI CAMERA"
-                    if (event.hasError()) toast("Recording failed: ${event.error}")
+                    recordButton.text = "● START RECORDING"
+                    statusText.text = if (event.hasError()) "RECORDING ERROR" else "SAVED • MOVIES/NAGI CAMERA"
+                    if (event.hasError()) toast("Recording failed: \${event.error}")
                     else toast("Video saved to Movies/NAGI CAMERA")
                 }
             }
@@ -343,14 +422,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (activeRecording != null) {
-            activeRecording?.stop()
-        }
+        activeRecording?.stop()
     }
 
-    private fun hasPermission(permission: String): Boolean =
+    private fun hasPermission(permission: String) =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun toast(message: String) =
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 }
