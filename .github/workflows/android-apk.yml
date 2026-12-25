@@ -8,21 +8,18 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: nagi-camera-apk-build
+  cancel-in-progress: false
+
 jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Publish BUILD STARTED image
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const run = context.runId;
-            const owner = context.repo.owner, repo = context.repo.repo;
-            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="920" height="190" viewBox="0 0 920 190"><defs><linearGradient id="g"><stop stop-color="#10142b"/><stop offset="1" stop-color="#241044"/></linearGradient></defs><rect width="920" height="190" rx="22" fill="url(#g)" stroke="#536bff" stroke-width="2"/><text x="32" y="42" fill="#9fb5ff" font-family="Arial" font-size="17" font-weight="bold">ZYVORA • GITHUB LIVE BUILD MONITOR</text><text x="32" y="88" fill="white" font-family="Arial" font-size="28" font-weight="bold">NAGI CAMERA APK</text><rect x="32" y="112" width="220" height="42" rx="21" fill="#25c7ff" fill-opacity=".16" stroke="#25c7ff"/><circle cx="54" cy="133" r="7" fill="#25c7ff"/><text x="72" y="140" fill="#25c7ff" font-family="Arial" font-size="18" font-weight="bold">BUILD STARTED</text><text x="285" y="140" fill="#e8eaff" font-family="Arial" font-size="17">Build #${context.runNumber} • ${context.ref.replace('refs/heads/','')} • ${context.sha.slice(0,7)}</text><text x="32" y="178" fill="#aeb7d9" font-family="Arial" font-size="13">Live status updates automatically from GitHub Actions</text></svg>`;
-            let sha;
-            try { const old = await github.rest.repos.getContent({owner,repo,path:'docs/live-build-status.svg',ref:'main'}); sha = old.data.sha; } catch(e) { if(e.status !== 404) throw e; }
-            await github.rest.repos.createOrUpdateFileContents({owner,repo,path:'docs/live-build-status.svg',message:'ci: publish build started status image',content:Buffer.from(svg).toString('base64'),...(sha?{sha}:{}),branch:'main'});
-            await core.summary.addHeading('NAGI CAMERA • Build started').addLink('Open live Actions run', context.serverUrl+'/'+owner+'/'+repo+'/actions/runs/'+run).write();
+      - name: Mark build started in job summary
+        run: |
+          echo "## NAGI CAMERA • Build started" >> "$GITHUB_STEP_SUMMARY"
+          echo "Build #${GITHUB_RUN_NUMBER} is running. Follow the live job steps below." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Checkout source
         uses: actions/checkout@v4
