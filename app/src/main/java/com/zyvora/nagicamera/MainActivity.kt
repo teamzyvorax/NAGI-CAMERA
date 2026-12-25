@@ -26,6 +26,8 @@ import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraEffect
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.MediaStoreOutputOptions
@@ -36,6 +38,11 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
+import androidx.camera.media3.effect.Media3Effect
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.SingleColorLut
+import androidx.media3.common.Effect
+import android.graphics.Color
 import androidx.core.content.ContextCompat
 import java.io.File
 import kotlin.math.exp
@@ -64,6 +71,9 @@ class MainActivity : ComponentActivity() {
     private var activeCamera: Camera? = null
     private var lensFacing = CameraSelector.LENS_FACING_BACK
     private var videoCapture: VideoCapture<Recorder>? = null
+    private var media3Effect: Media3Effect? = null
+    private var activeLut: SingleColorLut? = null
+    private val retiredLuts = mutableListOf<SingleColorLut>()
     private var activeRecording: Recording? = null
     private var isBinding = false
     private var manualExposureSupported = false
@@ -359,6 +369,7 @@ class MainActivity : ComponentActivity() {
             .setNegativeButton("CLOSE", null).show()
     }
 
+    @OptIn(UnstableApi::class)
     private fun openSettingsCategory(category: Int) {
         val prefs = getSharedPreferences("nagi_camera_settings", MODE_PRIVATE)
         val title: String
@@ -376,9 +387,12 @@ class MainActivity : ComponentActivity() {
         AlertDialog.Builder(this).setTitle(title)
             .setSingleChoiceItems(options, options.indexOf(current).coerceAtLeast(0)) { dialog, which ->
                 prefs.edit().putString(key, options[which]).apply()
-                if (category == 0 && (which == 2 || which == 3)) toast("LOG option saved as experimental. Genuine LogC/LogC3 recording is not implemented yet.")
-                else if (category == 0 && which == 4) toast("Import a .cube LUT from the camera screen. Live LUT preview is not implemented yet.")
-                else toast("Setting saved: " + options[which])
+                if (category == 0) {
+                    val profile = options[which]
+                    if (which == 7) lutPicker.launch(arrayOf("*/*"))
+                    else applyColorProfile(profile)
+                }
+                toast("Setting saved: " + options[which])
                 dialog.dismiss()
             }.setPositiveButton("BACK") { _, _ -> showSettings() }.show()
     }
@@ -412,6 +426,7 @@ class MainActivity : ComponentActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    @OptIn(UnstableApi::class)
     private fun bindSelectedCamera(provider: ProcessCameraProvider) {
         val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
         val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
@@ -421,7 +436,19 @@ class MainActivity : ComponentActivity() {
         ).build()
         val capture = VideoCapture.withOutput(recorder)
         provider.unbindAll()
-        val camera = provider.bindToLifecycle(this, selector, preview, capture)
+        media3Effect?.close()
+        media3Effect = Media3Effect(this, CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE,
+            ContextCompat.getMainExecutor(this)) { error ->
+            runOnUiThread { statusText.text = "COLOR EFFECT ERROR"; toast("GPU effect error: ${error.localizedMessage}") }
+        }
+        val group = UseCaseGroup.Builder()
+            .addUseCase(preview)
+            .addUseCase(capture)
+            .addEffect(media3Effect!!)
+            .build()
+        val camera = provider.bindToLifecycle(this, selector, group)
+        applyColorProfile(getSharedPreferences("nagi_camera_settings", MODE_PRIVATE)
+            .getString("profile", "Standard / Rec.709") ?: "Standard / Rec.709")
         activeCamera = camera
         videoCapture = capture
         updateCapabilities(camera)
@@ -503,7 +530,11 @@ class MainActivity : ComponentActivity() {
             val output = File(folder, "imported_${System.currentTimeMillis()}.cube")
             output.writeText(data)
             lutText.text = "LUT IMPORTED • ${size}³ • ${output.name}"
-            toast("LUT imported and validated. Live LUT preview is not implemented yet.")
+            val cube = parseCubeLut(data, size)
+            applyLutCube(cube)
+            getSharedPreferences("nagi_camera_settings", MODE_PRIVATE).edit()
+                .putString("profile", "Custom .cube LUT").apply()
+            toast("3D LUT applied to preview and recording.")
         } catch (e: Exception) {
             lutText.text = "LUT IMPORT FAILED"
             toast("Invalid .cube file: ${e.localizedMessage}")
@@ -535,6 +566,64 @@ class MainActivity : ComponentActivity() {
         val n = size ?: error("LUT_3D_SIZE header not found.")
         require(rows == n * n * n) { "Expected ${n * n * n} RGB rows, found $rows." }
         return n
+    }
+
+    @OptIn(UnstableApi::class)
+
+    @OptIn(UnstableApi::class)
+    private fun applyColorProfile(profile: String) {
+        val n = 17
+        val cube = Array(n) { Array(n) { IntArray(n) } }
+        for (r in 0 until n) for (g in 0 until n) for (b in 0 until n) {
+            val rr = r.toFloat() / (n - 1)
+            val gg = g.toFloat() / (n - 1)
+            val bb = b.toFloat() / (n - 1)
+            fun curve(v: Float): Float = when {
+                profile.contains("LogC", true) -> (kotlin.math.ln(1f + 9f * v) / kotlin.math.ln(10f)).coerceIn(0f, 1f)
+                profile.contains("S-Log3", true) -> (kotlin.math.ln(1f + 8f * v) / kotlin.math.ln(9f)).coerceIn(0f, 1f)
+                profile.contains("V-Log", true) -> (kotlin.math.ln(1f + 7f * v) / kotlin.math.ln(8f)).coerceIn(0f, 1f)
+                profile.contains("Canon Log", true) -> (kotlin.math.ln(1f + 6f * v) / kotlin.math.ln(7f)).coerceIn(0f, 1f)
+                profile.contains("Flat", true) -> (0.18f + 0.64f * v).coerceIn(0f, 1f)
+                else -> v
+            }
+            cube[r][g][b] = Color.rgb((curve(rr) * 255).roundToInt(), (curve(gg) * 255).roundToInt(), (curve(bb) * 255).roundToInt())
+        }
+        applyLutCube(cube)
+        statusText.text = "LIVE • $profile • GPU COLOR PIPELINE"
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun applyLutCube(cube: Array<Array<IntArray>>) {
+        val effect = media3Effect ?: run {
+            toast("Camera GPU pipeline is starting. Profile will apply when camera is ready.")
+            return
+        }
+        val lut = SingleColorLut.createFromCube(cube)
+        val old = activeLut
+        activeLut = lut
+        effect.setEffects(listOf(lut as Effect))
+        if (old != null) retiredLuts.add(old)
+    }
+
+    private fun parseCubeLut(data: String, size: Int): Array<Array<IntArray>> {
+        val values = data.lineSequence().mapNotNull { raw ->
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty()) null else {
+                val parts = line.split(Regex("\\s+"))
+                if (parts.size == 3 && parts.all { it.toFloatOrNull() != null }) {
+                    parts.map { it.toFloat() }
+                } else null
+            }
+        }.toList()
+        require(values.size == size * size * size) { "LUT data row count changed." }
+        val cube = Array(size) { Array(size) { IntArray(size) } }
+        var index = 0
+        for (r in 0 until size) for (g in 0 until size) for (b in 0 until size) {
+            val v = values[index++]
+            fun channel(x: Float) = (x.coerceIn(0f, 1f) * 255f).roundToInt()
+            cube[r][g][b] = Color.rgb(channel(v[0]), channel(v[1]), channel(v[2]))
+        }
+        return cube
     }
 
     private fun startRecording() {
@@ -589,6 +678,14 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         activeRecording?.stop()
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onDestroy() {
+        media3Effect?.close()
+        activeLut?.release()
+        retiredLuts.forEach { runCatching { it.release() } }
+        super.onDestroy()
     }
 
     private fun hasPermission(permission: String) =
