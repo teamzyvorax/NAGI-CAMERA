@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var focusBar: SeekBar
     private lateinit var focusText: TextView
     private lateinit var lutText: TextView
+    private var lastCubeData: List<FloatArray>? = null
+    private var lastCubeSize: Int = 0
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var activeCamera: Camera? = null
@@ -301,6 +303,13 @@ class MainActivity : ComponentActivity() {
         page.addView(lutButton, buttonParams())
         lutText = makeText("LUT: NONE", 10f, 0xFF91A0BA.toInt())
         page.addView(lutText)
+        val mathLabButton = Button(this).apply {
+            text = "🧮  OPEN .CUBE LUT MATH LAB"
+            isAllCaps = false
+            style3DButton(this)
+            setOnClickListener { showCubeMathLab() }
+        }
+        page.addView(mathLabButton, buttonParams())
 
         page.addView(sectionTitle("⏺️  RECORDING"))
         recordButton = Button(this).apply {
@@ -549,6 +558,8 @@ class MainActivity : ComponentActivity() {
             val data = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 ?: error("Unable to read selected file.")
             val size = validateCube(data)
+            lastCubeData = readCubeValues(data)
+            lastCubeSize = size
             val folder = File(filesDir, "luts").apply { mkdirs() }
             val output = File(folder, "imported_${System.currentTimeMillis()}.cube")
             output.writeText(data)
@@ -589,6 +600,89 @@ class MainActivity : ComponentActivity() {
         val n = size ?: error("LUT_3D_SIZE header not found.")
         require(rows == n * n * n) { "Expected ${n * n * n} RGB rows, found $rows." }
         return n
+    }
+
+    private fun readCubeValues(data: String): List<FloatArray> =
+        data.lineSequence().mapNotNull { raw ->
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty()) null else {
+                val p = line.split(Regex("\\s+"))
+                if (p.size == 3 && p.all { it.toFloatOrNull()?.isFinite() == true })
+                    FloatArray(3) { p[it].toFloat() } else null
+            }
+        }.toList()
+
+    private fun showCubeMathLab() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        val summary = makeText("", 12f, 0xFFE3EAF7.toInt()).apply { gravity = Gravity.START }
+        val sample = makeText("", 13f, 0xFF65E6B2.toInt()).apply {
+            gravity = Gravity.START
+            background = roundedPanel(0xFF111827.toInt(), 0xFF27354B.toInt(), 12f)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        val labels = listOf("RED", "GREEN", "BLUE")
+        val values = intArrayOf(128, 128, 128)
+        val valueLabels = mutableListOf<TextView>()
+        fun update() {
+            val input = values.map { it / 255f }
+            val size = lastCubeSize
+            val lut = lastCubeData
+            val output = if (lut != null && size >= 2) {
+                val ri = (input[0] * (size - 1)).roundToInt().coerceIn(0, size - 1)
+                val gi = (input[1] * (size - 1)).roundToInt().coerceIn(0, size - 1)
+                val bi = (input[2] * (size - 1)).roundToInt().coerceIn(0, size - 1)
+                lut[(ri * size * size) + (gi * size) + bi]
+            } else null
+            summary.text = if (lut == null) {
+                "NO .CUBE LOADED\nImport a 3D .cube file to inspect its sampled math."
+            } else {
+                "LOADED 3D LUT • ${size}³\nEntries: ${lut.size} • RGB domain: 0–1"
+            }
+            sample.text = buildString {
+                append("INPUT RGB\nR ${values[0]}  G ${values[1]}  B ${values[2]}\n")
+                append("NORMALIZED\n")
+                append(input.joinToString("  ") { "%.4f".format(it) })
+                append("\n\n")
+                if (output != null) {
+                    append("NEAREST GRID OUTPUT\n")
+                    append(output.joinToString("  ") { "%.4f".format(it.coerceIn(0f, 1f)) })
+                    append("\n\n8-BIT OUTPUT\n")
+                    append(output.joinToString("  ") { (it.coerceIn(0f, 1f) * 255f).roundToInt().toString() })
+                } else append("OUTPUT\nImport a .cube LUT to sample output.")
+                append("\n\nNearest-grid sample for inspection; GPU preview applies the full LUT.")
+            }
+        }
+        root.addView(summary)
+        labels.forEachIndexed { index, label ->
+            val labelView = makeText("$label • 128", 10f, 0xFF91A0BA.toInt()).apply { gravity = Gravity.START }
+            valueLabels.add(labelView)
+            root.addView(labelView)
+            root.addView(SeekBar(this).apply {
+                max = 255
+                progress = values[index]
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        values[index] = progress
+                        valueLabels[index].text = "$label • $progress"
+                        update()
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                })
+            })
+        }
+        root.addView(sample, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
+        update()
+        AlertDialog.Builder(this).setTitle("NAGI • .CUBE LUT MATH LAB")
+            .setView(ScrollView(this).apply { addView(root) })
+            .setPositiveButton("DONE", null)
+            .setNeutralButton("IMPORT .CUBE") { _, _ -> lutPicker.launch(arrayOf("*/*")) }
+            .show()
     }
 
     private fun srgbToLinear(value: Float): Float {
