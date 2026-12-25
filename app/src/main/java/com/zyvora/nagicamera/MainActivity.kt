@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(12) })
 
-        page.addView(sectionTitle("CAMERA"))
+        page.addView(sectionTitle("📷  CAMERA"))
         val cameraSwitchBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -163,12 +163,12 @@ class MainActivity : ComponentActivity() {
             background = roundedPanel(0xFF111827.toInt(), 0xFF27354B.toInt(), 16f)
         }
         lensButton = Button(this).apply {
-            text = "◉  REAR"
+            text = "📷  REAR"
             isAllCaps = false
             setOnClickListener { selectLens(CameraSelector.LENS_FACING_BACK) }
         }
         frontLensButton = Button(this).apply {
-            text = "◎  FRONT"
+            text = "🤳  FRONT"
             isAllCaps = false
             setOnClickListener { selectLens(CameraSelector.LENS_FACING_FRONT) }
         }
@@ -184,7 +184,7 @@ class MainActivity : ComponentActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(12) })
 
-        page.addView(sectionTitle("LENS CONTROL"))
+        page.addView(sectionTitle("🔍  LENS CONTROL"))
         zoomText = makeText("ZOOM  •  1.0x", 11f, 0xFFE3EAF7.toInt()).apply { gravity = Gravity.START }
         page.addView(zoomText)
         zoomBar = SeekBar(this).apply {
@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity() {
         }
         page.addView(zoomBar)
 
-        page.addView(sectionTitle("MANUAL EXPOSURE"))
+        page.addView(sectionTitle("☀️  MANUAL EXPOSURE"))
         exposureButton = Button(this).apply {
             text = "EXPOSURE: AUTO"
             isAllCaps = false
@@ -251,9 +251,9 @@ class MainActivity : ComponentActivity() {
         }
         page.addView(focusBar)
 
-        page.addView(sectionTitle("COLOR & PROFILES"))
+        page.addView(sectionTitle("🎨  COLOR & PROFILES"))
         val settingsButton = Button(this).apply {
-            text = "⚙  OPEN 30 PRO SETTINGS"
+            text = "⚙️  OPEN 30 PRO SETTINGS"
             isAllCaps = false
             style3DButton(this)
             setOnClickListener { showSettings() }
@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(dp(4), dp(6), dp(4), dp(8)) })
         val lutButton = Button(this).apply {
-            text = "IMPORT .CUBE LUT"
+            text = "🎨  IMPORT .CUBE LUT"
             isAllCaps = false
             setOnClickListener { lutPicker.launch(arrayOf("*/*")) }
         }
@@ -275,9 +275,9 @@ class MainActivity : ComponentActivity() {
         lutText = makeText("LUT: NONE", 10f, 0xFF91A0BA.toInt())
         page.addView(lutText)
 
-        page.addView(sectionTitle("RECORDING"))
+        page.addView(sectionTitle("⏺️  RECORDING"))
         recordButton = Button(this).apply {
-            text = "●  START RECORDING"
+            text = "⏺️  START RECORDING"
             isAllCaps = false
             style3DButton(this)
             background = roundedPanel(0xFF8E2638.toInt(), 0xFFE45A70.toInt(), 18f)
@@ -335,14 +335,14 @@ class MainActivity : ComponentActivity() {
 
     private fun showSettings() {
         val options = arrayOf(
-            "01  Image Profile / LOG", "02  ARRI LogC", "03  ARRI LogC3", "04  Sony S-Log3",
-            "05  Panasonic V-Log", "06  Canon Log", "07  Flat Profile", "08  Rec.709",
-            "09  Custom .CUBE LUT", "10  LUT Intensity", "11  Resolution", "12  Frame Rate",
-            "13  Video Bitrate", "14  H.264 / H.265", "15  Microphone Audio", "16  Video Stabilization",
-            "17  Manual ISO", "18  Shutter Speed", "19  Manual Focus", "20  White Balance",
-            "21  Exposure Compensation", "22  Camera Lens Switch", "23  Digital Zoom",
-            "24  Grid Overlay", "25  Histogram", "26  Zebra Stripes", "27  Focus Peaking",
-            "28  Level Guide", "29  Save Location", "30  File Format"
+            "🎨  01  Image Profile / LOG", "🎞️  02  ARRI LogC", "🎞️  03  ARRI LogC3", "🎬  04  Sony S-Log3",
+            "🎬  05  Panasonic V-Log", "🎬  06  Canon Log", "🖼️  07  Flat Profile", "🌈  08  Rec.709",
+            "🧊  09  Custom .CUBE LUT", "🎚️  10  LUT Intensity", "📐  11  Resolution", "🎞️  12  Frame Rate",
+            "📊  13  Video Bitrate", "💾  14  H.264 / H.265", "🎙️  15  Microphone Audio", "🛡️  16  Video Stabilization",
+            "🎚️  17  Manual ISO", "⏱️  18  Shutter Speed", "🎯  19  Manual Focus", "⚪  20  White Balance",
+            "☀️  21  Exposure Compensation", "🔄  22  Camera Lens Switch", "🔍  23  Digital Zoom",
+            "▦  24  Grid Overlay", "📈  25  Histogram", "⚡  26  Zebra Stripes", "🎯  27  Focus Peaking",
+            "📏  28  Level Guide", "📁  29  Save Location", "🗂️  30  File Format"
         )
         AlertDialog.Builder(this).setTitle("NAGI • 30 PRO SETTINGS")
             .setItems(options) { _, which ->
